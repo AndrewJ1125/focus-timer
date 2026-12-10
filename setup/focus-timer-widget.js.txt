@@ -4,12 +4,13 @@
 //   focus     – the work / break timer (counts live), what you're focusing on, now / next
 //   calendar  – what's left today and what's next (your blocks + Google Calendar)
 //   todo      – your open to-dos
-// Tapping a widget opens the Focus Timer phone app on that tab.
+// Set "When Interacting" to Run Script: tapping a widget opens a menu to start work, take a
+// break or pause (the change syncs to the PC and phone app), or to open the app.
+// The same works from Shortcuts (Run Script, parameter "work", "break", "toggle" or "pause"),
+// for example on the Action Button or Back Tap.
 // Run the script once inside Scriptable to enter your sync script URL and key (or to change them).
 //
-// It reads the same shared data as the PC and phone app through your sync script, so it only
-// shows things; start, pause and switch tasks in the app. iOS refreshes widgets every few
-// minutes; the running timer itself counts every second.
+// iOS refreshes widgets every few minutes; the running timer itself counts every second.
 
 const KEY_SETTINGS = 'focus-timer-widget';
 const C = {
@@ -62,6 +63,62 @@ async function fetchSummary(s) {
   if (!res || res.ok !== true) throw new Error((res && res.message) || 'The sync script did not answer');
   try { fm.writeString(cachePath, JSON.stringify(res.data)); } catch (e) { /* ignore */ }
   return res.data;
+}
+
+// ---------- start / break / pause (same rules as the app) ----------
+async function call(s, body) {
+  const req = new Request(s.url);
+  req.method = 'POST';
+  req.timeoutInterval = 25;
+  req.body = JSON.stringify(Object.assign({ key: s.key }, body));
+  const res = await req.loadJSON();
+  if (!res || res.ok !== true) throw new Error((res && res.message) || 'The sync script did not answer');
+  return res.data;
+}
+
+function applyAction(st, action, now) {
+  st.segments = st.segments || [];
+  const c = st.current;
+  const end = () => {
+    if (c && now - c.start >= 1000) {
+      st.segments.push({ mode: c.mode, start: c.start, end: now, todoId: c.todoId || null });
+      st.segments.sort((a, b) => a.start - b.start);
+    }
+    st.current = null;
+  };
+  if (action === 'toggle') action = c && c.mode === 'work' ? 'break' : 'work';
+  if (action === 'pause') { if (c) end(); return; }
+  if (c && c.mode === action) return; // already doing that
+  end();
+  st.current = { mode: action, start: now, todoId: action === 'work' ? (st.focusTodoId || null) : null };
+}
+
+async function control(s, action) {
+  let r = await call(s, { action: 'pull' });
+  for (let i = 0; i < 5; i++) {
+    if (!r.state) throw new Error('No data yet: open the app once first.');
+    applyAction(r.state, action, Date.now());
+    const res = await call(s, { action: 'push', state: r.state, base: r.version });
+    if (!res.conflict) return;
+    r = res; // someone saved first: redo it on their copy
+  }
+  throw new Error('Could not save, try again.');
+}
+
+async function menu(s, d) {
+  const c = d && d.current;
+  const a = new Alert();
+  a.title = !c ? 'Paused' : c.mode === 'work' ? 'Working' : 'On break';
+  if (d && d.focus) a.message = 'Focusing on ' + d.focus;
+  const acts = [];
+  if (!c || c.mode !== 'work') { a.addAction(c ? 'Back to work' : 'Start working'); acts.push('work'); }
+  if (!c || c.mode !== 'break') { a.addAction('Take a break'); acts.push('break'); }
+  if (c) { a.addAction('Pause tracking'); acts.push('pause'); }
+  if (s.app) { a.addAction('Open in Safari'); acts.push('open'); }
+  a.addAction('Settings'); acts.push('settings');
+  a.addCancelAction('Cancel');
+  const i = await a.presentSheet();
+  return i < 0 ? null : acts[i];
 }
 
 function cached() {
@@ -138,7 +195,6 @@ function newWidget(link) {
   const w = new ListWidget();
   w.backgroundColor = C.bg;
   w.setPadding(14, 14, 14, 14);
-  if (link) w.url = link;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   return w;
 }
@@ -300,6 +356,26 @@ function messageWidget(msg) {
 // ---------- run ----------
 async function main() {
   let s = loadSettings();
+  // From Shortcuts: Run Script with "work", "break", "toggle" or "pause".
+  const sc = String(args.shortcutParameter || (args.queryParameters && args.queryParameters.do) || '').trim().toLowerCase();
+  if (s && ['work', 'break', 'toggle', 'pause'].includes(sc)) {
+    try { await control(s, sc); Script.setShortcutOutput('Done'); } catch (e) { Script.setShortcutOutput(e.message); }
+    Script.complete();
+    return;
+  }
+  // Tapped a widget (When Interacting: Run Script) or opened in Scriptable after setup: the menu.
+  if (!config.runsInWidget && s) {
+    let d = null;
+    try { d = await fetchSummary(s); } catch (e) { d = cached(); }
+    const act = await menu(s, d);
+    if (act === 'open') { Safari.open(s.app); Script.complete(); return; }
+    if (act && act !== 'settings') {
+      try { await control(s, act); } catch (e) { const al = new Alert(); al.title = 'Not changed'; al.message = e.message; al.addAction('OK'); await al.presentAlert(); }
+      Script.complete();
+      return;
+    }
+    if (act !== 'settings') { Script.complete(); return; }
+  }
   if (!config.runsInWidget) {
     try { s = await askSettings(s); } catch (e) { const a = new Alert(); a.title = 'Not saved'; a.message = e.message; a.addAction('OK'); await a.presentAlert(); return; }
   }
