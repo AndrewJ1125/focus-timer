@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Focus Timer setup</title>
+  <link rel="icon" type="image/png" href="../icons/icon-192.png">
+  <style>
+    :root { --bg: #0e1014; --panel: #161a21; --panel-2: #1d222b; --line: #262c37; --text: #e7eaf0; --muted: #8a93a3; --work: #3ddc97; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    main { max-width: 640px; margin: 0 auto; padding: 24px 16px 60px; }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    h2 { font-size: 16px; margin: 28px 0 8px; }
+    p, li { color: #c9cfda; }
+    .muted { color: var(--muted); font-size: 13px; }
+    ol { padding-left: 20px; }
+    li { margin: 6px 0; }
+    b { color: var(--text); }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-top: 12px; }
+    button, a.btn { display: inline-block; font: 600 14px inherit; font-family: inherit; color: #08110c; background: var(--work); border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; text-decoration: none; }
+    button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+    .ok { color: var(--work); font-size: 13px; margin-left: 8px; }
+    code { font-family: 'JetBrains Mono', Consolas, ui-monospace, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Focus Timer setup</h1>
+  <p class="muted">Your data stays in your own Google account. This page only hands out the two scripts.</p>
+
+  <h2>1. The sync script (once, on a computer is easiest)</h2>
+  <div class="card">
+    <ol>
+      <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → New project</a>.</li>
+      <li>Delete what's in <b>Code.gs</b> and paste the sync script: <button data-copy="Code.gs.txt">Copy sync script</button><span class="ok" hidden></span></li>
+      <li>Click <b>Save</b>. In the function menu at the top choose <b>setup</b> and click <b>Run</b>. Allow access (Google warns that the app isn't verified: <b>Advanced → Go to … (unsafe)</b>; it's your own script).</li>
+      <li>Open <b>Execution log</b> and copy the <b>sync key</b>.</li>
+      <li><b>Deploy → New deployment</b> → type <b>Web app</b>, Execute as <b>Me</b>, Who has access <b>Anyone</b> → Deploy. Copy the <b>Web app URL</b> (ends in <code>/exec</code>).</li>
+    </ol>
+  </div>
+
+  <h2>2. Connect each device</h2>
+  <div class="card">
+    <ol>
+      <li><b>PC app:</b> Focus tab → bottom → <b>Phone sync</b>. Paste the URL and key → <b>Save &amp; sync</b>.</li>
+      <li><b>iPhone:</b> open <a href="../">the Focus Timer app</a> in Safari → Share → <b>Add to Home Screen</b>. Open it from the home screen, go to <b>Calendar → Google Calendar</b> (or Focus → <b>Phone sync</b>) and paste the same URL and key.</li>
+    </ol>
+  </div>
+
+  <h2>3. iPhone widgets (Focus, Calendar, To-do)</h2>
+  <div class="card">
+    <ol>
+      <li>Install <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener"><b>Scriptable</b></a> (free) from the App Store.</li>
+      <li>Copy the widget script: <button data-copy="focus-timer-widget.js.txt">Copy widget script</button><span class="ok" hidden></span></li>
+      <li>In Scriptable tap <b>+</b>, paste, and name it <b>Focus Timer</b>. Tap ▶ once and enter the Script URL, the Sync key and this app's address: <code id="appUrl"></code></li>
+      <li>On the home screen, hold → <b>+</b> → <b>Scriptable</b> → pick a size → add. Hold the widget → <b>Edit Widget</b>: Script <b>Focus Timer</b>, When Interacting <b>Open URL</b>, Parameter <b>focus</b>, <b>calendar</b> or <b>todo</b>. Add one widget for each.</li>
+      <li><b>Lock screen:</b> customize the lock screen → add a Scriptable widget → same script and parameter. <b>StandBy</b> (sideways while charging) shows your home-screen widgets.</li>
+    </ol>
+  </div>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

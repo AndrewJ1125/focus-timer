@@ -1,0 +1,330 @@
+// Focus Timer widgets for Scriptable (iPhone home screen, lock screen and StandBy).
+//
+// One script, three widgets. Add a Scriptable widget, choose this script, and set Parameter to:
+//   focus     – the work / break timer (counts live), what you're focusing on, now / next
+//   calendar  – what's left today and what's next (your blocks + Google Calendar)
+//   todo      – your open to-dos
+// Tapping a widget opens the Focus Timer phone app on that tab.
+// Run the script once inside Scriptable to enter your sync script URL and key (or to change them).
+//
+// It reads the same shared data as the PC and phone app through your sync script, so it only
+// shows things; start, pause and switch tasks in the app. iOS refreshes widgets every few
+// minutes; the running timer itself counts every second.
+
+const KEY_SETTINGS = 'focus-timer-widget';
+const C = {
+  bg: new Color('#0e1014'),
+  panel: new Color('#1d222b'),
+  text: new Color('#e7eaf0'),
+  muted: new Color('#8a93a3'),
+  work: new Color('#3ddc97'),
+  brk: new Color('#f5a524'),
+  gcal: new Color('#6aa8ff'),
+  danger: new Color('#ff5d5d'),
+};
+const URL_RE = /^https:\/\/script\.google\.com\/macros\/(?:a\/[A-Za-z0-9.\-]+\/)?s\/[A-Za-z0-9_\-]{20,200}\/exec$/;
+
+// ---------- settings ----------
+function loadSettings() {
+  if (!Keychain.contains(KEY_SETTINGS)) return null;
+  try { return JSON.parse(Keychain.get(KEY_SETTINGS)); } catch (e) { return null; }
+}
+
+async function askSettings(old) {
+  const a = new Alert();
+  a.title = 'Focus Timer widgets';
+  a.message = 'Paste the same Script URL and Sync key you use in the app (Phone sync). App URL is the address of the phone app, for opening it from a widget.';
+  a.addTextField('Script URL (…/exec)', (old && old.url) || '');
+  a.addSecureTextField('Sync key', (old && old.key) || '');
+  a.addTextField('App URL (https://…github.io/…)', (old && old.app) || '');
+  a.addAction('Save');
+  a.addCancelAction('Cancel');
+  if ((await a.presentAlert()) === -1) return old;
+  const s = { url: a.textFieldValue(0).trim(), key: a.textFieldValue(1).trim(), app: a.textFieldValue(2).trim() };
+  if (!URL_RE.test(s.url)) throw new Error('The Script URL should look like https://script.google.com/macros/s/…/exec');
+  if (!/^[A-Za-z0-9_\-]{20,200}$/.test(s.key)) throw new Error('The sync key looks wrong.');
+  if (s.app && !/^https:\/\//.test(s.app)) throw new Error('The App URL should start with https://');
+  Keychain.set(KEY_SETTINGS, JSON.stringify(s));
+  return s;
+}
+
+// ---------- data ----------
+const fm = FileManager.local();
+const cachePath = fm.joinPath(fm.documentsDirectory(), 'focus-timer-widget-cache.json');
+
+async function fetchSummary(s) {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const req = new Request(s.url);
+  req.method = 'POST';
+  req.timeoutInterval = 20;
+  req.body = JSON.stringify({ key: s.key, action: 'summary', from: start.getTime(), to: start.getTime() + 2 * 86400e3 });
+  const res = await req.loadJSON();
+  if (!res || res.ok !== true) throw new Error((res && res.message) || 'The sync script did not answer');
+  try { fm.writeString(cachePath, JSON.stringify(res.data)); } catch (e) { /* ignore */ }
+  return res.data;
+}
+
+function cached() {
+  try { return fm.fileExists(cachePath) ? JSON.parse(fm.readString(cachePath)) : null; } catch (e) { return null; }
+}
+
+// ---------- formatting ----------
+const pad = (n) => String(n).padStart(2, '0');
+function fmtTotal(ms) {
+  const m = Math.floor(Math.max(0, ms) / 60000), h = Math.floor(m / 60);
+  return h ? `${h}h ${pad(m % 60)}m` : `${m}m`;
+}
+function clock(ms) {
+  const d = new Date(ms);
+  let h = d.getHours();
+  const ap = h < 12 ? 'AM' : 'PM';
+  h = h % 12 || 12;
+  return `${h}:${pad(d.getMinutes())} ${ap}`;
+}
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+function when(ms, now) {
+  if (sameDay(ms, now)) return clock(ms);
+  if (sameDay(ms, now + 86400e3)) return 'Tmrw ' + clock(ms);
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(ms).getDay()] + ' ' + clock(ms);
+}
+/** Live elapsed time since the summary was made (the summary's own totals are a few minutes old). */
+function liveTotals(d) {
+  let w = d.work, b = d.brk;
+  if (d.current) {
+    const extra = Math.max(0, Date.now() - d.now);
+    if (d.current.mode === 'work') w += extra; else b += extra;
+  }
+  return { w, b };
+}
+function nowNext(d) {
+  const now = Date.now();
+  const timed = (d.items || []).filter((i) => !i.allDay);
+  const cur = timed.filter((i) => i.start <= now && i.end > now).sort((a, b) => (b.block ? 1 : 0) - (a.block ? 1 : 0) || a.start - b.start)[0] || null;
+  const next = timed.filter((i) => i.start > now).sort((a, b) => a.start - b.start)[0] || null;
+  return { cur, next };
+}
+
+// ---------- drawing helpers ----------
+function text(stack, s, size, color, opts = {}) {
+  const t = stack.addText(String(s));
+  t.font = opts.mono ? Font.semiboldMonospacedSystemFont(size) : opts.bold ? Font.boldSystemFont(size) : opts.semibold ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.textColor = color;
+  t.lineLimit = opts.lines || 1;
+  if (opts.scale) t.minimumScaleFactor = opts.scale;
+  return t;
+}
+function row(parent) {
+  const r = parent.addStack();
+  r.layoutHorizontally();
+  r.centerAlignContent();
+  return r;
+}
+function dot(stack, color, size = 7) {
+  const d = stack.addStack();
+  d.size = new Size(size, size);
+  d.cornerRadius = size / 2;
+  d.backgroundColor = color;
+}
+function timer(stack, start, size, color) {
+  const t = stack.addDate(new Date(start));
+  t.applyTimerStyle();
+  t.font = Font.semiboldMonospacedSystemFont(size);
+  t.textColor = color;
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.5;
+  return t;
+}
+function newWidget(link) {
+  const w = new ListWidget();
+  w.backgroundColor = C.bg;
+  w.setPadding(14, 14, 14, 14);
+  if (link) w.url = link;
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
+  return w;
+}
+function itemRow(parent, it, now, size) {
+  const r = row(parent);
+  dot(r, it.block ? C.work : C.gcal, 6);
+  r.addSpacer(5);
+  if (!it.allDay) { text(r, it.start <= now ? 'Now' : when(it.start, now), size - 1, it.start <= now ? C.work : C.muted, { semibold: true }); r.addSpacer(5); }
+  text(r, it.title, size, C.text);
+}
+
+// ---------- widgets ----------
+function focusWidget(d, fam, link) {
+  const now = Date.now();
+  const c = d.current;
+  const color = !c ? C.muted : c.mode === 'work' ? C.work : C.brk;
+  const status = !c ? (d.started ? 'Paused' : 'Not started') : c.mode === 'work' ? 'Working' : 'On break';
+  const task = c && c.mode === 'work' ? c.task : d.focus;
+  const { w: wt, b: bt } = liveTotals(d);
+  const pct = wt + bt ? Math.round((wt / (wt + bt)) * 100) : 0;
+
+  if (fam === 'accessoryInline') {
+    const w = new ListWidget();
+    if (c) { const r = row(w); text(r, status + ' ', 12, Color.white()); timer(r, c.start, 12, Color.white()); } else text(w, `${status} · ${fmtTotal(wt)} work`, 12, Color.white());
+    return w;
+  }
+  if (fam === 'accessoryCircular') {
+    const w = new ListWidget();
+    text(w, c ? (c.mode === 'work' ? 'WORK' : 'BREAK') : 'PAUSE', 9, Color.white(), { bold: true }).centerAlignText();
+    if (c) timer(w, c.start, 13, Color.white()).centerAlignText(); else text(w, fmtTotal(wt), 13, Color.white(), { mono: true }).centerAlignText();
+    return w;
+  }
+  if (fam === 'accessoryRectangular') {
+    const w = new ListWidget();
+    const r = row(w);
+    text(r, status, 13, Color.white(), { bold: true });
+    r.addSpacer(6);
+    if (c) timer(r, c.start, 13, Color.white());
+    if (task) text(w, task, 12, Color.white(), { scale: 0.8 });
+    text(w, `${fmtTotal(wt)} work · ${pct}%`, 11, Color.white()).textOpacity = 0.7;
+    return w;
+  }
+
+  const w = newWidget(link);
+  const top = row(w);
+  dot(top, color, 8);
+  top.addSpacer(6);
+  text(top, status, 12, color, { semibold: true });
+  top.addSpacer();
+  if (fam !== 'small') text(top, `${fmtTotal(wt)} work · ${pct}%`, 11, C.muted);
+  w.addSpacer(4);
+  if (c) timer(w, c.start, fam === 'small' ? 30 : 38, color); else text(w, '0:00', fam === 'small' ? 30 : 38, C.muted, { mono: true });
+  if (fam === 'small') text(w, `${fmtTotal(wt)} work · ${pct}%`, 11, C.muted);
+  w.addSpacer(6);
+  text(w, task ? task : 'No task picked', 13, task ? C.text : C.muted, { semibold: !!task, lines: fam === 'small' ? 2 : 1, scale: 0.85 });
+  if (fam !== 'small') {
+    const { cur, next } = nowNext(d);
+    w.addSpacer(6);
+    if (cur) itemRow(w, cur, now, 12);
+    if (next) { w.addSpacer(2); itemRow(w, next, now, 12); }
+    if (!cur && !next) text(w, 'Nothing else on the calendar today', 11, C.muted);
+  }
+  w.addSpacer();
+  return w;
+}
+
+function calendarWidget(d, fam, link) {
+  const now = Date.now();
+  const tomorrow = new Date(now); tomorrow.setHours(24, 0, 0, 0);
+  const max = fam === 'small' ? 4 : fam === 'medium' ? 5 : fam === 'large' ? 13 : 2;
+  const items = (d.items || []).filter((i) => (i.allDay ? true : i.end > now));
+  const allDay = items.filter((i) => i.allDay && i.date === ymd(now));
+  const timed = items.filter((i) => !i.allDay);
+  const list = [...allDay.map((i) => ({ ...i, start: 0 })), ...timed].slice(0, max);
+
+  if (fam.startsWith('accessory')) {
+    const w = new ListWidget();
+    const n = timed[0];
+    if (!n) { text(w, 'Nothing next', 12, Color.white()); return w; }
+    text(w, n.start <= now ? 'Now' : when(n.start, now), 11, Color.white(), { bold: true });
+    text(w, n.title, 12, Color.white(), { lines: fam === 'accessoryRectangular' ? 2 : 1, scale: 0.8 });
+    return w;
+  }
+
+  const w = newWidget(link);
+  const top = row(w);
+  text(top, ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date(now).getDay()], 11, C.danger, { bold: true });
+  top.addSpacer(5);
+  text(top, String(new Date(now).getDate()), 15, C.text, { bold: true });
+  top.addSpacer();
+  if (d.calError) text(top, '⚠', 11, C.danger);
+  w.addSpacer(6);
+  if (!list.length) text(w, 'Nothing else today', 12, C.muted);
+  let shownTomorrow = false;
+  for (const it of list) {
+    if (!it.allDay && !shownTomorrow && it.start >= tomorrow.getTime()) {
+      shownTomorrow = true;
+      w.addSpacer(3);
+      text(w, 'TOMORROW', 9, C.muted, { bold: true });
+    }
+    if (it.allDay) {
+      const r = row(w);
+      r.backgroundColor = new Color('#1c2740');
+      r.cornerRadius = 4;
+      r.setPadding(1, 5, 1, 5);
+      text(r, it.title, 11, new Color('#cfe0ff'), { semibold: true });
+    } else {
+      itemRow(w, it, now, fam === 'small' ? 11 : 12);
+    }
+    w.addSpacer(3);
+  }
+  w.addSpacer();
+  return w;
+}
+
+function todoWidget(d, fam, link) {
+  const todos = d.todos || [];
+  const max = fam === 'small' ? 5 : fam === 'medium' ? 5 : fam === 'large' ? 14 : 3;
+
+  if (fam.startsWith('accessory')) {
+    const w = new ListWidget();
+    text(w, `${todos.length} to-do${todos.length === 1 ? '' : 's'}`, 11, Color.white(), { bold: true });
+    for (const t of todos.slice(0, fam === 'accessoryRectangular' ? 2 : 0)) text(w, '○ ' + t.text, 11, Color.white());
+    return w;
+  }
+
+  const w = newWidget(link);
+  const top = row(w);
+  text(top, 'To-do', 13, C.text, { bold: true });
+  top.addSpacer();
+  text(top, String(todos.length), 13, C.muted, { semibold: true });
+  w.addSpacer(6);
+  if (!todos.length) text(w, 'All done 🎉', 12, C.muted);
+  for (const t of todos.slice(0, max)) {
+    const r = row(w);
+    text(r, t.focus ? '●' : '○', 11, t.focus ? C.work : C.muted);
+    r.addSpacer(6);
+    text(r, t.text, 12, t.focus ? C.work : C.text, { semibold: t.focus });
+    w.addSpacer(3);
+  }
+  if (todos.length > max) text(w, `+${todos.length - max} more`, 11, C.muted);
+  w.addSpacer();
+  return w;
+}
+
+function ymd(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function messageWidget(msg) {
+  const w = newWidget(null);
+  text(w, 'Focus Timer', 13, C.text, { bold: true });
+  w.addSpacer(4);
+  text(w, msg, 11, C.muted, { lines: 4 });
+  return w;
+}
+
+// ---------- run ----------
+async function main() {
+  let s = loadSettings();
+  if (!config.runsInWidget) {
+    try { s = await askSettings(s); } catch (e) { const a = new Alert(); a.title = 'Not saved'; a.message = e.message; a.addAction('OK'); await a.presentAlert(); return; }
+  }
+  const kind = String((args.widgetParameter || (config.runsInWidget ? 'focus' : 'focus'))).trim().toLowerCase();
+  const fam = config.widgetFamily || 'medium';
+  let w;
+  if (!s) {
+    w = messageWidget('Open Scriptable and run this script once to set it up.');
+  } else {
+    let d = null;
+    let stale = false;
+    try { d = await fetchSummary(s); } catch (e) { d = cached(); stale = true; if (!d) w = messageWidget(e.message); }
+    if (d) {
+      const tab = kind.startsWith('cal') ? 'calendar' : kind.startsWith('todo') || kind.startsWith('to-do') ? 'todo' : 'focus';
+      const link = s.app ? `${s.app.replace(/#.*$/, '')}#${tab}` : null;
+      w = tab === 'calendar' ? calendarWidget(d, fam, link) : tab === 'todo' ? todoWidget(d, fam, link) : focusWidget(d, fam, link);
+      if (stale) w.refreshAfterDate = new Date(Date.now() + 60000);
+    }
+  }
+  if (config.runsInWidget) {
+    Script.setWidget(w);
+  } else {
+    await w.presentMedium(); // preview inside Scriptable
+  }
+  Script.complete();
+}
+
+await main();

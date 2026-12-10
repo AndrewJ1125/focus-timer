@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1014">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Focus">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com">
+  <title>Work vs Break Timer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+ <div class="shell">
+ <!-- ===================== Focus view ===================== -->
+ <div class="view" id="view-focus">
+  <main class="app">
+    <header class="top">
+      <h1>Work <span class="muted">vs</span> Break</h1>
+      <span id="pill" class="pill idle">Not started</span>
+    </header>
+
+    <!-- Current stretch -->
+    <section class="hero" id="hero">
+      <div id="clock" class="clock mono">00:00:00</div>
+      <div id="since" class="since">Press Start to begin tracking</div>
+      <div id="focusTask" class="focus-task"></div>
+      <div id="heroNext" class="hero-next"></div>
+      <button id="toggle" class="toggle">Start working</button>
+      <div class="actions">
+        <button id="pause" class="btn">Pause tracking</button>
+        <button id="copy" class="btn">Copy summary</button>
+      </div>
+      <div class="hint keys"><kbd>Space</kbd> work / break &nbsp;·&nbsp; <kbd>P</kbd> pause</div>
+    </section>
+
+    <!-- Pick the task you're working on -->
+    <section class="panel">
+      <h2>Focus on</h2>
+      <div id="focusHint" class="focus-hint" hidden></div>
+      <ul id="suggest" class="suggest"></ul>
+      <div id="suggestEmpty" class="empty">Add tasks in the To-do tab, then click one here to focus on it.</div>
+    </section>
+
+    <!-- Totals -->
+    <section class="cards">
+      <div class="card work">
+        <div class="label">Work</div>
+        <div id="workTotal" class="value mono">0m</div>
+        <div id="workPct" class="sub">0%</div>
+      </div>
+      <div class="card brk">
+        <div class="label">Break</div>
+        <div id="breakTotal" class="value mono">0m</div>
+        <div id="breakPct" class="sub">0%</div>
+      </div>
+      <div class="card">
+        <div class="label">Total</div>
+        <div id="grandTotal" class="value mono">0m</div>
+        <div class="sub">tracked today</div>
+      </div>
+      <div class="card">
+        <div class="label">Average focus</div>
+        <div id="avgFocus" class="value mono">–</div>
+        <div id="avgDays" class="sub">no days saved</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="bar" aria-hidden="true">
+        <div id="barWork" class="bar-work" style="width:0%"></div>
+        <div id="barBreak" class="bar-break" style="width:0%"></div>
+      </div>
+      <div id="ratio" class="ratio">No time tracked yet</div>
+    </section>
+
+    <!-- Today's log -->
+    <section class="panel">
+      <h2>Today's log</h2>
+      <ul id="log" class="log"></ul>
+      <div id="logEmpty" class="empty">Nothing logged yet.</div>
+    </section>
+
+    <!-- Add missed time -->
+    <details class="panel" id="missed">
+      <summary>+ Add missed time</summary>
+      <form id="missedForm" class="missed-form" autocomplete="off">
+        <div class="seg-select" role="radiogroup" aria-label="Type">
+          <label><input type="radio" name="mmode" value="work" checked><span>Working</span></label>
+          <label><input type="radio" name="mmode" value="break"><span>Break</span></label>
+        </div>
+        <div class="field-row">
+          <label class="field">I started at<input type="time" id="mStart" required></label>
+          <label class="field">Until<input type="time" id="mEnd" disabled></label>
+        </div>
+        <label class="field" id="mTaskWrap">Task (optional)<select id="mTask"></select></label>
+        <label class="check"><input type="checkbox" id="mOngoing" checked> Still going now</label>
+        <div id="mMsg" class="form-msg" role="status"></div>
+        <button type="submit" class="btn primary">Add</button>
+      </form>
+    </details>
+
+    <!-- Focus history -->
+    <section class="panel">
+      <h2>Focus history</h2>
+      <ul id="history" class="log history"></ul>
+      <div id="historyEmpty" class="empty">End a day to save its focus ratio here.</div>
+    </section>
+
+    <footer class="footer">
+      <button id="endDay" class="btn danger">End day &amp; reset</button>
+      <span class="spacer"></span>
+      <button id="exportBtn" class="btn">Export data</button>
+      <button id="importBtn" class="btn">Import data</button>
+      <button id="syncBtn" class="btn">Phone sync</button>
+    </footer>
+  </main>
+ </div>
+
+ <!-- ===================== Calendar view ===================== -->
+ <div class="view view-cal" id="view-calendar" hidden>
+   <div class="cal">
+     <aside class="cal-side">
+       <h2>To-do</h2>
+       <div id="calTasks" class="cal-tasks"></div>
+       <div id="calTasksEmpty" class="empty">No open tasks. Add some in the To-do tab.</div>
+       <p class="cal-help">Drag a task onto the calendar to block out time. Drag a block to move it, or drag its bottom edge to change its length. In Month view, click a date to open that day.</p>
+     </aside>
+     <div class="cal-main">
+       <div class="cal-toolbar">
+         <button id="calPrev" class="btn icon" title="Previous week">‹</button>
+         <button id="calToday" class="btn">Today</button>
+         <button id="calNext" class="btn icon" title="Next week">›</button>
+         <span id="calRange" class="cal-range"></span>
+         <span class="spacer"></span>
+         <div class="seg" role="group" aria-label="Calendar view">
+           <button data-calmode="day" title="Day view">Day</button>
+           <button data-calmode="week" title="Week view">Week</button>
+           <button data-calmode="month" title="Month view">Month</button>
+         </div>
+         <span id="gStatus" class="g-status" hidden></span>
+         <button id="gSyncBtn" class="btn icon" title="Sync with Google now" hidden>⟳</button>
+         <button id="gBtn" class="btn gbtn" hidden>Connect Google Calendar</button>
+       </div>
+       <div id="calHead" class="cal-head"></div>
+       <div id="calScroll" class="cal-scroll">
+         <div id="calGrid" class="cal-grid"></div>
+       </div>
+       <div id="calMonth" class="cal-month" hidden></div>
+     </div>
+   </div>
+ </div>
+
+ <!-- ===================== To-do view ===================== -->
+ <div class="view" id="view-todo" hidden>
+   <main class="app">
+     <header class="top"><h1>To-do</h1><span id="todoCount" class="pill idle"></span></header>
+     <form id="todoForm" class="todo-form" autocomplete="off">
+       <input type="text" id="todoInput" placeholder="Add a task…" maxlength="200">
+       <button type="submit" class="btn primary">Add</button>
+     </form>
+     <section class="panel">
+       <ul id="todoList" class="todos"></ul>
+       <div id="todoEmpty" class="empty">No tasks yet. Add one above.</div>
+     </section>
+     <details class="panel" id="doneWrap" hidden>
+       <summary id="doneSummary">Completed</summary>
+       <ul id="doneList" class="todos"></ul>
+     </details>
+     <p class="cal-help">Double-click a task to rename it.</p>
+   </main>
+ </div>
+
+ <!-- ===================== Tab bar ===================== -->
+ <nav class="tabbar">
+   <div id="miniStatus" class="mini-status"></div>
+   <button class="widget-btn" id="widgetBtn" hidden title="Shrink the app into a small widget in the corner (stays on top)">
+     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+     <span>Shrink</span>
+   </button>
+   <div class="tabs" role="tablist">
+     <button class="tab on" data-tab="focus" role="tab" title="Focus">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
+       <span>Focus</span>
+     </button>
+     <button class="tab" data-tab="calendar" role="tab" title="Calendar">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/></svg>
+       <span>Calendar</span>
+     </button>
+     <button class="tab" data-tab="todo" role="tab" title="To-do">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/></svg>
+       <span>To-do</span>
+     </button>
+   </div>
+ </nav>
+ </div>
+
+  <!-- End day modal -->
+  <div class="modal" id="endModal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="endTitle">
+      <h3 id="endTitle">End day &amp; reset?</h3>
+      <p id="endSummary"></p>
+      <p class="muted">Today's focus ratio is saved to Focus history. Then today's log is cleared and the timer stops.</p>
+      <div class="modal-actions">
+        <button class="btn" data-close>Cancel</button>
+        <button id="endConfirm" class="btn danger">End day</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import modal -->
+  <div class="modal" id="importModal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+      <h3 id="importTitle">Import data</h3>
+      <p class="muted">Paste exported JSON or choose a file. <strong>This replaces all current data</strong>, including today's log and your focus history.</p>
+      <textarea id="importText" class="mono" rows="8" spellcheck="false" placeholder='{"segments":[],"current":null,"history":[]}'></textarea>
+      <input type="file" id="importFileInput" accept=".json,application/json" hidden>
+      <div id="importMsg" class="form-msg" role="status"></div>
+      <div class="modal-actions">
+        <button id="importChoose" class="btn">Choose file…</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close>Cancel</button>
+        <button id="importConfirm" class="btn danger">Replace my data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Event editor (Google Calendar events) -->
+  <div class="modal" id="eventModal" hidden>
+    <div class="modal-box wide event-box" role="dialog" aria-modal="true" aria-label="Event">
+      <input type="text" id="evTitle" class="ev-title" placeholder="Add title" maxlength="1024" autocomplete="off">
+      <div class="ev-row">
+        <input type="date" id="evDate" aria-label="Start date">
+        <input type="time" id="evStart" aria-label="Start time">
+        <span class="muted">–</span>
+        <input type="time" id="evEnd" aria-label="End time">
+        <input type="date" id="evEndDate" aria-label="End date" hidden>
+        <label class="check"><input type="checkbox" id="evAllDay"> All day</label>
+      </div>
+      <div class="ev-row">
+        <select id="evRepeat" aria-label="Repeat"></select>
+      </div>
+      <div class="ev-row ev-repeat-more" id="evRepeatMore" hidden>
+        <span>Every</span>
+        <input type="number" id="evInterval" min="1" max="99" value="1" aria-label="Repeat every">
+        <span id="evUnit">week</span>
+        <span class="muted">·</span>
+        <span>Ends</span>
+        <select id="evEnds" aria-label="Ends">
+          <option value="never">never</option>
+          <option value="on">on date</option>
+          <option value="after">after</option>
+        </select>
+        <input type="date" id="evUntil" aria-label="End date of repeat" hidden>
+        <input type="number" id="evCount" min="1" max="999" value="10" aria-label="Number of times" hidden>
+        <span id="evCountLbl" hidden>times</span>
+      </div>
+      <input type="text" id="evLocation" placeholder="Add location" maxlength="1024" autocomplete="off">
+      <textarea id="evDesc" rows="3" placeholder="Add description" maxlength="8000"></textarea>
+      <div id="evMsg" class="form-msg" role="status"></div>
+      <div class="modal-actions">
+        <button id="evDelete" class="btn danger">Delete</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close>Cancel</button>
+        <button id="evSave" class="btn primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- "Which events?" for recurring events -->
+  <div class="modal" id="scopeModal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="scopeTitle">
+      <h3 id="scopeTitle">Edit recurring event</h3>
+      <div class="scope-list">
+        <label id="scopeThis"><input type="radio" name="scope" value="this" checked> This event</label>
+        <label><input type="radio" name="scope" value="following"> This and following events</label>
+        <label><input type="radio" name="scope" value="all"> All events</label>
+      </div>
+      <div class="modal-actions">
+        <span class="spacer"></span>
+        <button class="btn" data-close>Cancel</button>
+        <button id="scopeOk" class="btn primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Calendar modal -->
+  <div class="modal" id="googleModal" hidden>
+    <div class="modal-box wide" role="dialog" aria-modal="true" aria-labelledby="gTitle">
+      <h3 id="gTitle">Google Calendar</h3>
+      <div id="gConnected">
+        <p>Connected. Blocks you put on the calendar here are copied to your Google Calendar, and moving or deleting them on either side syncs both ways. Your other Google events show in blue.</p>
+        <p class="muted">Disconnecting stops syncing. Events already in Google stay there.</p>
+        <div class="modal-actions">
+          <button id="gDisconnect" class="btn danger">Disconnect</button>
+          <span class="spacer"></span>
+          <button class="btn" data-close>Close</button>
+        </div>
+      </div>
+      <div id="gSetup">
+        <p class="muted">One-time setup (about 15 minutes) gives this app its own Google sign-in:</p>
+        <ol class="steps">
+          <li>Go to <b>console.cloud.google.com</b> and create a project (any name).</li>
+          <li><b>APIs &amp; Services → Library</b>: enable <b>Google Calendar API</b>.</li>
+          <li><b>Google Auth Platform</b> (OAuth consent screen): choose <b>External</b>, enter an app name and your email. Under <b>Audience</b>, add your Gmail as a test user, then click <b>Publish app</b> so sign-in doesn't expire every 7 days.</li>
+          <li><b>Clients → Create client</b>: type <b>Desktop app</b>. Copy the Client ID and Client secret below.</li>
+        </ol>
+        <label class="field">Client ID<input type="text" id="gClientId" spellcheck="false" placeholder="…apps.googleusercontent.com"></label>
+        <label class="field">Client secret<input type="password" id="gClientSecret" spellcheck="false"></label>
+        <div id="gMsg" class="form-msg" role="status"></div>
+        <div class="modal-actions">
+          <span class="spacer"></span>
+          <button class="btn" data-close>Cancel</button>
+          <button id="gConnect" class="btn primary">Connect</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phone sync (Google Apps Script in your account) -->
+  <div class="modal" id="syncModal" hidden>
+    <div class="modal-box wide" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+      <h3 id="syncTitle">Phone sync</h3>
+      <p id="syncIntro" class="muted">Keeps this device, your other devices and the iPhone widgets on the same timer, to-dos and calendar. Your data stays in a file in your own Google Drive, through a small script that runs in your Google account.</p>
+      <ol class="steps" id="syncSteps">
+        <li>Open <b>script.google.com</b>, click <b>New project</b>, and replace everything in <b>Code.gs</b> with the Focus Timer sync script.</li>
+        <li>Choose <b>setup</b> in the function menu and click <b>Run</b>. Allow access, then copy the <b>sync key</b> from the log.</li>
+        <li><b>Deploy → New deployment → Web app</b>, with <b>Execute as: Me</b> and <b>Who has access: Anyone</b>. Copy the <b>Web app URL</b>.</li>
+        <li>Paste both below. Use the same URL and key on every device.</li>
+      </ol>
+      <label class="field">Script URL<input type="url" id="syncUrl" spellcheck="false" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label class="field">Sync key<input type="password" id="syncKey" spellcheck="false" autocomplete="off"></label>
+      <div id="syncMsg" class="form-msg" role="status"></div>
+      <div class="modal-actions">
+        <button id="syncOff" class="btn danger" hidden>Turn off</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close>Close</button>
+        <button id="syncSave" class="btn primary">Save &amp; sync</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="gcal-format.js"></script>
+  <script src="sync-merge.js"></script>
+  <script src="cloud-api.js"></script>
+  <script src="web-gcal.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
