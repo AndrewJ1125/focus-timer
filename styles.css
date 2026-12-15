@@ -105,6 +105,12 @@ input:disabled { opacity: .4; }
 .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .log li { display: grid; grid-template-columns: 70px 1fr auto 28px; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .log li:first-child { border-top: 0; }
+.log li[data-seg] { cursor: pointer; }
+.log li[data-seg]:hover .dur { text-decoration: underline dotted; text-underline-offset: 3px; }
+#segForm .seg-select { margin-bottom: 4px; }
+#segForm .field { min-width: 0; }
+#segForm .field input { width: 100%; min-width: 0; box-sizing: border-box; }
+#segForm .field-row .field:last-child { flex: 0 0 76px; }
 .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; text-align: center; }
 .tag.work { background: rgba(61, 220, 151, 0.14); color: var(--work); }
 .tag.break { background: rgba(245, 165, 36, 0.14); color: var(--break); }

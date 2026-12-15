@@ -213,6 +213,31 @@
     </div>
   </div>
 
+  <!-- Edit a log entry -->
+  <div class="modal" id="segModal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="segTitle">
+      <h3 id="segTitle">Edit time</h3>
+      <form id="segForm" autocomplete="off">
+        <div class="seg-select" role="radiogroup" aria-label="Type">
+          <label><input type="radio" name="smode" value="work"><span>Working</span></label>
+          <label><input type="radio" name="smode" value="break"><span>Break</span></label>
+        </div>
+        <div class="field-row">
+          <label class="field">Started<input type="time" id="sStart" required></label>
+          <label class="field">Ended<input type="time" id="sEnd"></label>
+          <label class="field">Duration<input type="text" id="sDur" inputmode="numeric" placeholder="1:30" title="Hours:minutes, or minutes"></label>
+        </div>
+        <label class="field" id="sTaskWrap">Task<select id="sTask"></select></label>
+        <label class="check"><input type="checkbox" id="sOngoing"> Still going now</label>
+        <div id="sMsg" class="form-msg" role="status"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn" data-close>Cancel</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Import modal -->
   <div class="modal" id="importModal" hidden>
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="importTitle">

@@ -413,7 +413,7 @@
       const live = r.end === null;
       const end = live ? now : r.end;
       const task = r.mode === 'work' ? taskName(r.todoId) : null;
-      return `<li class="${live ? 'live ' + r.mode : ''}">
+      return `<li class="${live ? 'live ' + r.mode : ''}" data-seg="${esc(r.key)}" title="Click to change the times">
         <span class="tag ${r.mode}">${modeLabel(r.mode)}</span>
         <span class="range">${esc(fmtTime(r.start))} – <span>${live ? 'now' : esc(fmtTime(end))}</span>${task ? ` · <span class="task">${esc(task)}</span>` : ''}</span>
         <span class="dur mono" ${live ? 'id="liveDur"' : ''}>${fmtDur(end - r.start)}</span>
@@ -1982,21 +1982,38 @@
     const now = Date.now();
     let start = atTime(startStr, now);
     if (start > now) start -= DAY; // a start later than now means yesterday
+    let end = null;
+    if (!ongoing) {
+      end = atTime(endStr, start);
+      if (end <= start) end += DAY; // crosses midnight
+    }
+    const err = checkEntry(start, end, now);
+    if (err) return setMsg(msg, err, 'err');
+    putEntry({ mode, start, end, todoId }, now);
+    setMsg(msg, end === null ? `${modeLabel(mode)} running since ${fmtTime(start)}.`
+      : `Added ${modeLabel(mode).toLowerCase()} ${fmtTime(start)} – ${fmtTime(end)}.`, 'ok');
+    commit();
+  }
 
-    if (ongoing) {
-      if (now - start < MIN) return setMsg(msg, 'An entry must be at least 1 minute long.', 'err');
+  /** Why an entry from `start` to `end` (null = still going) can't be saved, or ''. */
+  function checkEntry(start, end, now) {
+    if (start > now) return "The start time can't be in the future.";
+    if (end === null) return now - start < MIN ? 'An entry must be at least 1 minute long.' : '';
+    if (end > now) return "The end time can't be in the future.";
+    if (end - start < MIN) return 'An entry must be at least 1 minute long.';
+    return '';
+  }
+
+  /** Put an entry into the log, replacing whatever it overlaps. `end: null` makes it the running one. */
+  function putEntry({ mode, start, end, todoId }, now) {
+    if (end === null) {
       clearRange(start, now);
       const c = state.current;
       // The running segment ends at the entered start time (if it began earlier).
       if (c && c.start < start) addSegment({ mode: c.mode, start: c.start, end: start, todoId: c.todoId || null });
       state.current = { mode, start, todoId };
       if (mode === 'work') state.focusTodoId = todoId;
-      setMsg(msg, `${modeLabel(mode)} running since ${fmtTime(start)}.`, 'ok');
     } else {
-      let end = atTime(endStr, start);
-      if (end <= start) end += DAY; // crosses midnight
-      if (end > now) return setMsg(msg, "The end time can't be in the future.", 'err');
-      if (end - start < MIN) return setMsg(msg, 'An entry must be at least 1 minute long.', 'err');
       clearRange(start, end);
       const c = state.current;
       if (c && c.start < end) {
@@ -2005,9 +2022,98 @@
         c.start = end;
       }
       addSegment({ mode, start, end, todoId });
-      setMsg(msg, `Added ${modeLabel(mode).toLowerCase()} ${fmtTime(start)} – ${fmtTime(end)}.`, 'ok');
     }
+  }
+
+  // ---------- edit a log entry ----------
+  let segEdit = null; // { key, base } while the editor is open
+  function findEntry(key) {
+    if (key === 'cur') return state.current ? { ...state.current, end: null } : null;
+    const [, start, end] = key.split(':').map(Number);
+    return state.segments.find((s) => s.start === start && s.end === end) || null;
+  }
+  function parseDur(str) {
+    const s = String(str).trim().toLowerCase();
+    let m = /^(\d+):(\d{1,2})$/.exec(s);
+    if (m) return (Number(m[1]) * 60 + Number(m[2])) * MIN;
+    m = /^(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+)\s*m?)?$/.exec(s);
+    if (m && (m[1] || m[2])) return Math.round((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * MIN);
+    return null;
+  }
+  const durInput = (ms) => { const m = Math.round(ms / MIN); return `${Math.floor(m / 60)}:${pad(m % 60)}`; };
+
+  function openSegEditor(key) {
+    const r = findEntry(key);
+    if (!r) return;
+    segEdit = { key, base: r.start };
+    document.querySelector(`input[name=smode][value=${r.mode}]`).checked = true;
+    $('sStart').value = toTimeInput(r.start);
+    $('sOngoing').checked = r.end === null;
+    $('sEnd').value = toTimeInput(r.end === null ? Date.now() : r.end);
+    renderSegTasks(r.todoId);
+    segTimesChanged();
+    setMsg($('sMsg'), '');
+    openModal('segModal');
+    $('sStart').focus();
+  }
+  function renderSegTasks(keep) {
+    const sel = $('sTask');
+    const open = openTodos();
+    const cur = keep && !open.some((t) => t.id === keep) ? todoById(keep) : null; // a done task stays selectable
+    sel.innerHTML = '<option value="">No task</option>' +
+      [...(cur ? [cur] : []), ...open].map((t) => `<option value="${esc(t.id)}">${esc(t.text)}</option>`).join('');
+    sel.value = keep && todoById(keep) ? keep : '';
+    const isWork = document.querySelector('input[name=smode]:checked').value === 'work';
+    $('sTaskWrap').hidden = !isWork || sel.options.length < 2;
+  }
+  /** The times in the editor as timestamps: { start, end } (end null = still going). */
+  function segTimes() {
+    const now = Date.now();
+    if (!$('sStart').value) return null;
+    let start = atTime($('sStart').value, segEdit.base);
+    if (start > now) start -= DAY; // later than now means the day before
+    if ($('sOngoing').checked) return { start, end: null };
+    if (!$('sEnd').value) return null;
+    let end = atTime($('sEnd').value, start);
+    if (end <= start) end += DAY; // crosses midnight
+    return { start, end };
+  }
+  /** Start or end changed: show the duration. */
+  function segTimesChanged() {
+    $('sEnd').disabled = $('sOngoing').checked;
+    const t = segTimes();
+    if (t && document.activeElement !== $('sDur')) $('sDur').value = durInput((t.end === null ? Date.now() : t.end) - t.start);
+  }
+  /** Duration typed: move the end (or, while still going, the start). */
+  function segDurChanged() {
+    const ms = parseDur($('sDur').value);
+    const t = segTimes();
+    if (ms === null || !t) return;
+    if (t.end === null) $('sStart').value = toTimeInput(Date.now() - ms);
+    else $('sEnd').value = toTimeInput(t.start + ms);
+  }
+  function saveSegEdit(e) {
+    e.preventDefault();
+    if (!segEdit) return;
+    const msg = $('sMsg');
+    const r = findEntry(segEdit.key);
+    if (!r) { closeModal(); return; }
+    if (document.activeElement === $('sDur')) segDurChanged();
+    const t = segTimes();
+    if (!t) return setMsg(msg, 'Enter the start and end times.', 'err');
+    const now = Date.now();
+    const err = checkEntry(t.start, t.end, now);
+    if (err) return setMsg(msg, err, 'err');
+    const mode = document.querySelector('input[name=smode]:checked').value;
+    const todoId = mode === 'work' && todoById($('sTask').value) ? $('sTask').value : null;
+    // Take the old entry out, then put the edited one in its place (trimming anything it now overlaps).
+    if (segEdit.key === 'cur') state.current = null;
+    else state.segments = state.segments.filter((s) => s !== r);
+    putEntry({ mode, start: t.start, end: t.end, todoId }, now);
+    segEdit = null;
+    closeModal();
     commit();
+    toast(t.end === null && r.end !== null ? `${modeLabel(mode)} running since ${fmtTime(t.start)}` : 'Time updated');
   }
 
   function syncMissedForm() {
@@ -2178,6 +2284,16 @@
     });
 
     $('missedForm').addEventListener('submit', addMissed);
+    $('log').addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      const li = e.target.closest('li[data-seg]');
+      if (li) openSegEditor(li.dataset.seg);
+    });
+    $('segForm').addEventListener('submit', saveSegEdit);
+    for (const id of ['sStart', 'sEnd']) $(id).addEventListener('input', segTimesChanged);
+    $('sOngoing').addEventListener('change', segTimesChanged);
+    $('sDur').addEventListener('change', () => { segDurChanged(); segTimesChanged(); });
+    document.querySelectorAll('input[name=smode]').forEach((r) => r.addEventListener('change', () => renderSegTasks($('sTask').value)));
     $('mOngoing').addEventListener('change', syncMissedForm);
     document.querySelectorAll('input[name=mmode]').forEach((r) => r.addEventListener('change', renderMissedTasks));
     $('missed').addEventListener('toggle', () => {
