@@ -36,6 +36,7 @@
     <ol>
       <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → New project</a>.</li>
       <li>Delete what's in <b>Code.gs</b> and paste the sync script: <button data-copy="Code.gs.txt">Copy sync script</button><span class="ok" hidden></span></li>
+      <li>In the left sidebar click <b>Services +</b>, choose <b>Google Calendar API</b> and click <b>Add</b>. (Without this the calendar won't load on your phone or other computers.)</li>
       <li>Click <b>Save</b>. In the function menu at the top choose <b>setup</b> and click <b>Run</b>. Allow access (Google warns that the app isn't verified: <b>Advanced → Go to … (unsafe)</b>; it's your own script).</li>
       <li>Open <b>Execution log</b> and copy the <b>sync key</b>.</li>
       <li><b>Deploy → New deployment</b> → type <b>Web app</b>, Execute as <b>Me</b>, Who has access <b>Anyone</b> → Deploy. Copy the <b>Web app URL</b> (ends in <code>/exec</code>).</li>

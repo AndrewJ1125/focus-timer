@@ -6,8 +6,10 @@
  * The PC app, the phone app and the Scriptable widgets all talk to it with POST requests that
  * carry your secret sync key; requests without the right key are refused.
  *
- * Setup (once): paste this file, run `setup` from the editor and allow access, copy the key from
- * the log, then Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone).
+ * Setup (once): paste this file. In the left sidebar click Services (+), choose Google Calendar API
+ * and Add (this turns the Calendar API on for the script). Run `setup` from the editor and allow
+ * access, copy the key from the log, then Deploy → New deployment → Web app (Execute as: Me,
+ * Who has access: Anyone).
  */
 
 const FILE_NAME = 'focus-timer-sync.json';
@@ -137,7 +139,10 @@ function cal_(method, path, query, body) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (x) { data = null; }
   if (code >= 400) {
-    const msg = (data && data.error && data.error.message) || ('Google Calendar error ' + code);
+    let msg = (data && data.error && data.error.message) || ('Google Calendar error ' + code);
+    if (/has not been used|is disabled/i.test(msg)) {
+      msg = 'The Google Calendar API is off for the sync script. In the script editor click Services (+), choose Google Calendar API and Add.';
+    }
     throw err_('http', msg, code);
   }
   return data;
