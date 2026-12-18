@@ -164,7 +164,13 @@
        <input type="text" id="todoInput" placeholder="Add a task…" maxlength="200">
        <button type="submit" class="btn primary">Add</button>
      </form>
-     <section class="panel">
+     <section class="panel prio-panel" id="prioWrap">
+       <h2>Today's priorities</h2>
+       <ol id="prioList" class="todos prio"></ol>
+       <div id="prioEmpty" class="drop-hint">Drag tasks here from the bank below (or tap ☆) to plan today.</div>
+     </section>
+     <section class="panel" id="bankWrap">
+       <h2>Task bank</h2>
        <ul id="todoList" class="todos"></ul>
        <div id="todoEmpty" class="empty">No tasks yet. Add one above.</div>
      </section>
@@ -172,7 +178,7 @@
        <summary id="doneSummary">Completed</summary>
        <ul id="doneList" class="todos"></ul>
      </details>
-     <p class="cal-help">Double-click a task to rename it.</p>
+     <p class="cal-help">Drag ⠿ to reorder or move a task between lists. Double-click a task to rename it.</p>
    </main>
  </div>
 

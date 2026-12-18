@@ -328,9 +328,11 @@ function todoWidget(d, fam, link) {
   text(top, String(todos.length), 13, C.muted, { semibold: true });
   w.addSpacer(6);
   if (!todos.length) text(w, 'All done 🎉', 12, C.muted);
+  let n = 0;
   for (const t of todos.slice(0, max)) {
     const r = row(w);
-    text(r, t.focus ? '●' : '○', 11, t.focus ? C.work : C.muted);
+    if (t.prio) text(r, String(++n), 11, t.focus ? C.work : C.brk, { bold: true });
+    else text(r, t.focus ? '●' : '○', 11, t.focus ? C.work : C.muted);
     r.addSpacer(6);
     text(r, t.text, 12, t.focus ? C.work : C.text, { semibold: t.focus });
     w.addSpacer(3);

@@ -19,7 +19,7 @@
   'use strict';
 
   const FIELDS = {
-    todos: ['id', 'text', 'done', 'created', 'spent'],
+    todos: ['id', 'text', 'done', 'created', 'spent', 'prio'],
     segments: ['mode', 'start', 'end', 'todoId'],
     history: ['date', 'w', 'b', 'pct'],
     blocks: ['id', 'todoId', 'title', 'start', 'end', 'gId', 'gUpdated'],

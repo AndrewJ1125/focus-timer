@@ -196,7 +196,11 @@ function summary_(from, to) {
     focus: name(s.focusTodoId),
     work: w,
     brk: b,
-    todos: todos.filter((t) => !t.done).map((t) => ({ text: t.text, focus: t.id === s.focusTodoId })),
+    // Today's priorities first (in order), then the rest of the bank.
+    todos: todos.filter((t) => !t.done)
+      .map((t, i) => ({ t: t, i: i, p: typeof t.prio === 'number' ? t.prio : Infinity }))
+      .sort((a, c) => a.p - c.p || a.i - c.i)
+      .map((x) => ({ text: x.t.text, focus: x.t.id === s.focusTodoId, prio: x.p !== Infinity })),
     doneCount: todos.filter((t) => t.done).length,
     items: items,
     calError: calError,

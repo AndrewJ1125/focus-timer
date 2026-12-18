@@ -48,6 +48,7 @@
           done: !!t.done,
           created: isNum(t.created) ? t.created : Date.now(),
           spent: isNum(t.spent) && t.spent > 0 ? t.spent : 0,
+          prio: !t.done && isNum(t.prio) ? t.prio : null, // place in Today's priorities; null = in the bank
         }));
     }
     const todoIds = new Set(out.todos.map((t) => t.id));
@@ -221,6 +222,19 @@
   const todoById = (id) => (id ? state.todos.find((t) => t.id === id) || null : null);
   const taskName = (id) => { const t = todoById(id); return t ? t.text : null; };
   const openTodos = () => state.todos.filter((t) => !t.done);
+  /** Today's priorities, in order. */
+  const prioTodos = () => openTodos().filter((t) => t.prio !== null).sort((a, b) => a.prio - b.prio || a.created - b.created);
+  const bankTodos = () => openTodos().filter((t) => t.prio === null);
+  /** Put `id` at `index` of Today's priorities (index null = take it out, back to the bank). */
+  function placeTodo(id, index) {
+    const t = todoById(id);
+    if (!t || t.done) return;
+    const list = prioTodos().filter((x) => x.id !== id);
+    if (index === null) t.prio = null;
+    else list.splice(Math.max(0, Math.min(index, list.length)), 0, t);
+    list.forEach((x, i) => { x.prio = i + 1; });
+  }
+  function renumberPrio() { prioTodos().forEach((x, i) => { x.prio = i + 1; }); }
   const blockTitle = (b) => taskName(b.todoId) || b.title || 'Untitled';
 
   /** All-time work ms on a task: ended days + today. */
@@ -251,7 +265,7 @@
   function addTodo(text) {
     text = text.trim().slice(0, 200);
     if (!text) return;
-    state.todos.push({ id: uid(), text, done: false, created: Date.now(), spent: 0 });
+    state.todos.push({ id: uid(), text, done: false, created: Date.now(), spent: 0, prio: null });
     commit();
   }
 
@@ -259,6 +273,7 @@
     const t = todoById(id);
     if (!t) return;
     t.done = done;
+    if (done) { t.prio = null; renumberPrio(); }
     if (done && state.focusTodoId === id) setFocus(null);
     commit();
   }
@@ -447,7 +462,8 @@
 
   /**
    * "Focus on" list: open tasks, ordered by what the calendar says —
-   * scheduled now, then later today, then later dates, then unscheduled (in list order).
+   * scheduled now, then today's priorities (in order), then later today, then later dates,
+   * then the rest (in list order).
    */
   function suggestions(now) {
     const tomorrow = new Date(now); tomorrow.setHours(24, 0, 0, 0);
@@ -457,18 +473,21 @@
       if (b && b.start <= now) { rank = 0; when = `Now · until ${clockTime(b.end)}`; }
       else if (b && b.start < tomorrow.getTime()) { rank = 1; when = `${clockTime(b.start)} – ${clockTime(b.end)}`; }
       else if (b) { rank = 2; when = fmtWhen(b.start); }
-      return { t, rank, when, key: b ? b.start : Infinity, i };
-    }).sort((a, b) => a.rank - b.rank || a.key - b.key || a.i - b.i);
+      const prio = t.prio !== null ? t.prio : Infinity;
+      if (rank > 0 && prio !== Infinity) rank = 0.5;
+      return { t, rank, when, prio, key: b ? b.start : Infinity, i };
+    }).sort((a, b) => a.rank - b.rank || a.prio - b.prio || a.key - b.key || a.i - b.i);
   }
 
   function renderFocusPanel(now) {
     const byTask = todayByTask(now);
     const list = suggestions(now);
+    const prioIds = prioTodos().map((t) => t.id);
     $('suggest').innerHTML = list.map(({ t, rank, when }) => {
       const spent = taskSpent(t.id, byTask);
       return `<li><button class="sg${state.focusTodoId === t.id ? ' on' : ''}" data-focus="${esc(t.id)}">
         <span class="dot"></span>
-        <span class="name">${esc(t.text)}</span>
+        <span class="name">${t.prio !== null ? `<span class="prio-num">#${prioIds.indexOf(t.id) + 1}</span>` : ''}${esc(t.text)}</span>
         ${when ? `<span class="when${rank === 0 ? ' now' : ''}">${esc(when)}</span>` : ''}
         ${spent >= MIN ? `<span class="spent">${fmtTotal(spent)}</span>` : ''}
       </button></li>`;
@@ -512,20 +531,36 @@
     const text = editingId === t.id
       ? `<input type="text" class="todo-edit" data-edit-input="${esc(t.id)}" value="${esc(t.text)}" maxlength="200">`
       : `<span class="todo-text${state.focusTodoId === t.id ? ' focused' : ''}" data-edit="${esc(t.id)}">${esc(t.text)}</span>`;
-    return `<li class="${t.done ? 'done' : ''}">
-      <input type="checkbox" data-check="${esc(t.id)}" ${t.done ? 'checked' : ''} aria-label="Done">
+    if (t.done) {
+      return `<li class="done">
+      <input type="checkbox" data-check="${esc(t.id)}" checked aria-label="Done">
       ${text}
       <span class="badges">${badges.join('')}</span>
+      ${delButton('todo:' + t.id)}
+    </li>`;
+    }
+    const inPrio = t.prio !== null;
+    return `<li class="movable" data-tid="${esc(t.id)}">
+      <span class="drag" data-drag="${esc(t.id)}" title="Drag to reorder or move" aria-hidden="true">⠿</span>
+      <input type="checkbox" data-check="${esc(t.id)}" aria-label="Done">
+      <span class="todo-main">${inPrio ? `<span class="prio-num">${prioTodos().indexOf(t) + 1}</span>` : ''}${text}</span>
+      <span class="badges">${badges.join('')}</span>
+      <button class="star" data-star="${esc(t.id)}" title="${inPrio ? 'Back to the bank' : "Add to today's priorities"}">${inPrio ? '★' : '☆'}</button>
       ${delButton('todo:' + t.id)}
     </li>`;
   }
 
   function renderTodos(now) {
+    if (todoDrag) return; // don't pull the rows out from under a drag
     const byTask = todayByTask(now);
     const open = openTodos();
+    const prio = prioTodos(), bank = bankTodos();
     const done = state.todos.filter((t) => t.done);
-    $('todoList').innerHTML = open.map((t) => todoRow(t, byTask, now)).join('');
-    $('todoEmpty').hidden = open.length > 0;
+    $('prioList').innerHTML = prio.map((t) => todoRow(t, byTask, now)).join('');
+    $('prioEmpty').hidden = prio.length > 0;
+    $('todoList').innerHTML = bank.map((t) => todoRow(t, byTask, now)).join('');
+    $('todoEmpty').hidden = bank.length > 0;
+    $('todoEmpty').textContent = open.length ? "Everything is in today's priorities." : 'No tasks yet. Add one above.';
     $('doneList').innerHTML = done.map((t) => todoRow(t, byTask, now)).join('');
     $('doneWrap').hidden = done.length === 0;
     $('doneSummary').textContent = `Completed (${done.length})`;
@@ -533,6 +568,68 @@
     if (editingId) {
       const inp = document.querySelector(`[data-edit-input="${CSS.escape(editingId)}"]`);
       if (inp && document.activeElement !== inp) { inp.focus(); inp.select(); }
+    }
+  }
+
+  // ---------- drag tasks between Today's priorities and the bank (pointer events) ----------
+  let todoDrag = null;
+  function startTodoDrag(e, handle) {
+    if (e.button !== undefined && e.button !== 0) return;
+    const li = handle.closest('li');
+    e.preventDefault();
+    const r = li.getBoundingClientRect();
+    const ghost = li.cloneNode(true);
+    ghost.classList.add('drag-ghost');
+    ghost.style.width = r.width + 'px';
+    ghost.style.left = r.left + 'px';
+    ghost.style.top = r.top + 'px';
+    li.parentNode.appendChild(ghost); // inside the list so it keeps the row styles
+    li.classList.add('drag-slot');
+    document.body.classList.add('dragging');
+    todoDrag = { id: handle.dataset.drag, li, ghost, dy: e.clientY - r.top, pid: e.pointerId, moved: false };
+  }
+  function dropZoneAt(x, y) {
+    for (const id of ['prioWrap', 'bankWrap']) {
+      const r = $(id).getBoundingClientRect();
+      if (y >= r.top - 24 && y <= r.bottom + 24 && x >= r.left - 40 && x <= r.right + 40) return id === 'prioWrap' ? 'prio' : 'bank';
+    }
+    return null;
+  }
+  function moveTodoDrag(e) {
+    const d = todoDrag;
+    if (!d || e.pointerId !== d.pid) return;
+    d.moved = true;
+    d.ghost.style.top = (e.clientY - d.dy) + 'px';
+    const zone = dropZoneAt(e.clientX, e.clientY);
+    $('prioWrap').classList.toggle('drop-on', zone === 'prio');
+    $('bankWrap').classList.toggle('drop-on', zone === 'bank');
+    if (zone) {
+      // Move the empty slot to where the task would land.
+      const list = zone === 'prio' ? $('prioList') : $('todoList');
+      const rows = [...list.children].filter((x) => x !== d.li && x !== d.ghost);
+      const before = rows.find((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+      if (before) { if (d.li.nextSibling !== before) list.insertBefore(d.li, before); }
+      else if (d.li.parentNode !== list || d.li.nextElementSibling) list.appendChild(d.li);
+      $('prioEmpty').hidden = [...$('prioList').children].some((x) => x !== d.ghost);
+    }
+    // Keep scrolling when dragging near the top or bottom edge.
+    if (e.clientY < 70) $('view-todo').scrollBy(0, -12);
+    else if (e.clientY > window.innerHeight - 110) $('view-todo').scrollBy(0, 12);
+  }
+  function endTodoDrag(e, cancel) {
+    const d = todoDrag;
+    if (!d || (e && e.pointerId !== d.pid)) return;
+    todoDrag = null;
+    d.ghost.remove();
+    document.body.classList.remove('dragging');
+    $('prioWrap').classList.remove('drop-on');
+    $('bankWrap').classList.remove('drop-on');
+    if (!cancel && d.moved) {
+      if (d.li.parentNode === $('prioList')) placeTodo(d.id, [...$('prioList').children].indexOf(d.li));
+      else placeTodo(d.id, null);
+      commit();
+    } else {
+      renderAll();
     }
   }
 
@@ -2328,7 +2425,22 @@
       $('todoInput').value = '';
       $('todoInput').focus();
     });
-    const todoLists = [$('todoList'), $('doneList')];
+    const todoLists = [$('prioList'), $('todoList'), $('doneList')];
+    $('view-todo').addEventListener('pointerdown', (e) => {
+      const h = e.target.closest('[data-drag]');
+      if (h) startTodoDrag(e, h);
+    });
+    window.addEventListener('pointermove', moveTodoDrag);
+    window.addEventListener('pointerup', (e) => endTodoDrag(e, false));
+    window.addEventListener('pointercancel', (e) => endTodoDrag(e, true));
+    $('view-todo').addEventListener('click', (e) => {
+      const s = e.target.closest('[data-star]');
+      if (!s) return;
+      const t = todoById(s.dataset.star);
+      if (!t) return;
+      placeTodo(t.id, t.prio === null ? Infinity : null);
+      commit();
+    });
     for (const ul of todoLists) {
       ul.addEventListener('change', (e) => {
         const cb = e.target.closest('[data-check]');
