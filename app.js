@@ -717,8 +717,9 @@
     const top = (minuteOfDay(start, dayMs) / 60) * HOUR_PX;
     const bottom = (minuteOfDay(Math.min(end, atMinute(dayMs, 24 * 60)), dayMs) / 60) * HOUR_PX;
     const h = Math.max(12, bottom - top - 1);
-    const { lane, lanes } = lay || { lane: 0, lanes: 1 };
-    return { h, css: `top:${top}px;height:${h}px;left:calc(${(lane / lanes) * 100}% + 2px);width:calc(${100 / lanes}% - 4px)` };
+    const { lane, lanes, inset = 0 } = lay || { lane: 0, lanes: 1 };
+    // inset: a task block lying over a Google event leaves the event's left edge showing.
+    return { h, css: `top:${top}px;height:${h}px;left:calc(${inset * 100 + (lane / lanes) * 100 * (1 - inset)}% + 2px);width:calc(${(100 / lanes) * (1 - inset)}% - 4px)` };
   }
 
   /** A Google Calendar event. Click to edit; drag to move; drag the bottom edge to resize. */
@@ -782,10 +783,16 @@
       const next = i < lastI ? days[i + 1] : weekEnd;
       const mine = inWeek.filter((b) => b.start >= d && b.start < next);
       const gMine = gInWeek.filter((g) => g.start >= d && g.start < next);
-      // Blocks and Google events share lanes so they never cover each other.
-      const items = [...mine.map((b) => ({ id: b.id, start: b.start, end: b.end })), ...gMine.map((g) => ({ id: 'g:' + g.id, start: g.start, end: g.end }))]
-        .sort((a, b) => a.start - b.start || b.end - a.end);
-      const lay = layoutLanes(items);
+      // Google events and task blocks each get their own lanes. Task blocks lie on top of the events
+      // (so a long "Work 8–5" stays full width underneath the tasks planned inside it).
+      const order = (a, b) => a.start - b.start || b.end - a.end;
+      const lay = layoutLanes(gMine.map((g) => ({ id: 'g:' + g.id, start: g.start, end: g.end })).sort(order));
+      const bLay = layoutLanes(mine.map((b) => ({ id: b.id, start: b.start, end: b.end })).sort(order));
+      for (const b of mine) {
+        const l = bLay.get(b.id);
+        if (l && gMine.some((g) => g.start < b.end && g.end > b.start)) l.inset = 0.12;
+        lay.set(b.id, l);
+      }
       const isToday = new Date(d).toDateString() === today;
       const nowLine = isToday ? `<div class="now-line" style="top:${(minuteOfDay(now, d) / 60) * HOUR_PX}px"></div>` : '';
       const wd = new Date(d).getDay();
