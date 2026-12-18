@@ -222,6 +222,8 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .cal-chip { padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--work); border-radius: 8px; cursor: grab; user-select: none; touch-action: none; font-size: 13px; overflow-wrap: anywhere; }
 .cal-chip:hover { border-color: #3a4352; border-left-color: var(--work); }
 .cal-chip.focused { background: rgba(61, 220, 151, 0.1); }
+.cal-chip.prio { position: relative; padding-right: 26px; }
+.chip-num { position: absolute; top: 5px; right: 6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: rgba(245, 165, 36, 0.16); color: var(--break); font: 700 10px/15px var(--mono); text-align: center; }
 .cal-help { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 14px 0 0; }
 .cal-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cal-toolbar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }

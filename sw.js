@@ -3,7 +3,7 @@
  * Network first (so updates arrive right away), falling back to the last copy saved here.
  * Only this site's own files are cached; sync and Google requests pass straight through.
  */
-const CACHE = 'focus-timer-mxsdx66v';
+const CACHE = 'focus-timer-mxsdzqz6';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'gcal-format.js', 'sync-merge.js', 'cloud-api.js', 'web-gcal.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

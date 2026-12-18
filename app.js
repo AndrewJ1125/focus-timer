@@ -797,9 +797,12 @@
   }
 
   function renderCalTasks() {
-    const open = openTodos();
-    $('calTasks').innerHTML = open.map((t) =>
-      `<div class="cal-chip${state.focusTodoId === t.id ? ' focused' : ''}" data-chip="${esc(t.id)}">${esc(t.text)}</div>`).join('');
+    // Today's priorities first (numbered in the corner), then the bank.
+    const prio = prioTodos();
+    const open = [...prio, ...bankTodos()];
+    $('calTasks').innerHTML = open.map((t, i) =>
+      `<div class="cal-chip${state.focusTodoId === t.id ? ' focused' : ''}${i < prio.length ? ' prio' : ''}" data-chip="${esc(t.id)}">${
+        i < prio.length ? `<span class="chip-num" title="Priority ${i + 1}">${i + 1}</span>` : ''}${esc(t.text)}</div>`).join('');
     $('calTasksEmpty').hidden = open.length > 0;
   }
 
